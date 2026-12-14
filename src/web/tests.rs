@@ -176,6 +176,62 @@ async fn running_timer_project_endpoint_updates_only_the_current_timer() {
 }
 
 #[tokio::test]
+async fn entry_edits_can_keep_only_the_expected_timer_running() {
+    let directory = tempfile::tempdir().unwrap();
+    let db = Db::new(directory.path().join("chron.sqlite3")).unwrap();
+    let timer = db.start_timer(Default::default()).unwrap();
+    let host = "127.0.0.1:54884";
+    let app = router(db.clone(), "chron/test".into(), host.into());
+    let path = format!("/api/entries/{}", timer.id);
+    let mut edit = serde_json::json!({
+        "description": "  In progress  ",
+        "started_at": timer.started_at,
+        "ended_at": null,
+        "billable": true,
+    });
+    let put = |body: &serde_json::Value| {
+        app.clone()
+            .oneshot(json_request(Method::PUT, &path, host, &body.to_string()))
+    };
+    assert_eq!(put(&edit).await.unwrap().status(), StatusCode::BAD_REQUEST);
+    edit["expected_timer"] = serde_json::json!(timer);
+    let create = json_request(Method::POST, "/api/entries", host, &edit.to_string());
+    assert_eq!(
+        app.clone().oneshot(create).await.unwrap().status(),
+        StatusCode::BAD_REQUEST
+    );
+    for (field, value) in [
+        ("started_at", serde_json::Value::Null),
+        ("started_at", (timer.started_at.unwrap() + 3_600_000).into()),
+        ("planned_start", 100.into()),
+        ("project_id", (-1).into()),
+        ("task_id", (-1).into()),
+    ] {
+        let mut invalid = edit.clone();
+        invalid[field] = value;
+        assert_eq!(
+            put(&invalid).await.unwrap().status(),
+            StatusCode::BAD_REQUEST
+        );
+    }
+    assert_eq!(db.timer().unwrap(), Some(timer.clone()));
+
+    let response = put(&edit).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), 4096).await.unwrap();
+    let updated: Entry = serde_json::from_slice(&body).unwrap();
+    assert_eq!(updated.id, timer.id);
+    assert_eq!(updated.description, "In progress");
+    assert!(updated.billable);
+    assert_eq!(updated.started_at, timer.started_at);
+    assert_eq!(updated.ended_at, None);
+
+    edit["description"] = "Stale edit".into();
+    assert_eq!(put(&edit).await.unwrap().status(), StatusCode::CONFLICT);
+    assert_eq!(db.timer().unwrap(), Some(updated));
+}
+
+#[tokio::test]
 async fn project_colors_can_be_set_preserved_reset_and_invalid_values_are_rejected() {
     let directory = tempfile::tempdir().unwrap();
     let db = Db::new(directory.path().join("chron.sqlite3")).unwrap();

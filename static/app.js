@@ -4,7 +4,6 @@ const state = {
   date: startOfDay(new Date()),
   entries: [],
   projects: [],
-  tasks: [],
   timer: null,
   timerTick: null,
   lastEntry: null,
@@ -41,6 +40,7 @@ const elements = {
   timerElapsed: $("#timer-elapsed"),
   timerForm: $("#timer-form"),
   timerDescription: $("#timer-description"),
+  timerEdit: $("#timer-edit"),
   timerProject: $("#timer-project"),
   timerToggle: $("#timer-toggle"),
   resumeButton: $("#resume-button"),
@@ -200,7 +200,7 @@ async function refreshTimer() {
   try {
     const timer = await request("/api/timer");
     if (requestId !== state.timerRequestId) return false;
-    const changed = timer?.id !== state.timer?.id || timer?.project_id !== state.timer?.project_id;
+    const changed = JSON.stringify(timer) !== JSON.stringify(state.timer);
     state.timer = timer;
     if (changed) renderProjectOptions(elements.timerProject, timer);
     renderTimer();
@@ -279,14 +279,13 @@ function renderTimer() {
   elements.timerToggle.innerHTML = running
     ? '<span aria-hidden="true">■</span> Stop timer'
     : '<span aria-hidden="true">▶</span> Start timer';
+  elements.timerDescription.hidden = running;
+  elements.timerEdit.hidden = !running;
+  elements.timerElapsed.hidden = !running;
   if (running) {
     elements.timerDescription.value = state.timer.description || "";
+    setText($("#timer-summary"), state.timer.description || "No description");
     if (!elements.timerProject.disabled) elements.timerProject.value = String(state.timer.project_id ?? "");
-    elements.timerDescription.disabled = true;
-    elements.timerElapsed.hidden = false;
-  } else {
-    elements.timerDescription.disabled = false;
-    elements.timerElapsed.hidden = true;
   }
   updateTimerElapsed();
   elements.resumeButton.hidden = running || !state.lastEntry;
@@ -1060,6 +1059,7 @@ function openEntryDialog(entry = null, selection = null) {
   elements.entryForm.reset();
   state.editingEntry = entry;
   state.editingRunning = entry != null && entry.id === state.timer?.id;
+  setText($("#tracked-time-hint"), state.editingRunning ? "leave End blank to keep running" : "leave blank for planned only");
   renderProjectOptions($("#entry-project"), entry);
   $("#entry-id").value = entry ? String(entry.id) : "";
   setText($("#entry-dialog-title"), entry ? "Edit entry" : "New entry");
@@ -1096,42 +1096,43 @@ function openEntryDialog(entry = null, selection = null) {
 async function loadTasks(projectId, selectedTaskId = null, selectedTaskName = null) {
   const requestId = ++state.tasksRequestId;
   const select = $("#entry-task");
-  select.replaceChildren(new Option("No task", ""));
-  const preserveSelectedTask = () => {
+  const renderOptions = (tasks) => {
+    select.replaceChildren(new Option("No task", ""));
+    for (const task of tasks.filter((item) => !item.archived)) select.add(new Option(task.name, String(task.id)));
     if (selectedTaskId != null && ![...select.options].some((option) => option.value === String(selectedTaskId))) {
-      select.add(new Option(`${selectedTaskName || "Existing task"} (current)`, String(selectedTaskId)));
+      const current = new Option(selectedTaskName || "Existing task", String(selectedTaskId));
+      current.label = `${current.text} (current)`;
+      select.add(current);
     }
     select.value = selectedTaskId == null ? "" : String(selectedTaskId);
   };
-  if ((projectId === null || projectId === "") && selectedTaskId == null) {
-    select.disabled = true;
+  // Keep the draft selection available if the user saves while tasks are loading.
+  renderOptions([]);
+  if (projectId == null || projectId === "") {
+    select.disabled = selectedTaskId == null;
     return;
   }
   select.disabled = true;
   try {
-    state.tasks = projectId == null || projectId === ""
-      ? []
-      : await request(`/api/tasks?project_id=${encodeURIComponent(projectId)}`);
+    const tasks = await request(`/api/tasks?project_id=${encodeURIComponent(projectId)}`);
     if (requestId !== state.tasksRequestId) return;
-    for (const task of state.tasks.filter((item) => !item.archived)) select.add(new Option(task.name, String(task.id)));
-    preserveSelectedTask();
-    select.disabled = false;
+    renderOptions(tasks);
   } catch (error) {
     if (requestId !== state.tasksRequestId) return;
-    preserveSelectedTask();
-    select.disabled = false;
     if (selectedTaskId == null) showToast(error.message || "Could not load tasks", true);
   }
+  select.disabled = false;
 }
 
 function entryPayload(form) {
   const data = new FormData(form);
   const id = String(data.get("id") || "");
+  const taskId = $("#entry-task").value;
   const editing = state.editingEntry && String(state.editingEntry.id) === id ? state.editingEntry : null;
   const payload = {
     description: String(data.get("description") || "").trim(),
     project_id: data.get("project_id") ? Number(data.get("project_id")) : null,
-    task_id: data.get("task_id") ? Number(data.get("task_id")) : null,
+    task_id: taskId ? Number(taskId) : null,
     started_at: fromLocalInput(data.get("started_at")),
     ended_at: fromLocalInput(data.get("ended_at")),
     planned_start: fromLocalInput(data.get("planned_start")),
@@ -1151,12 +1152,12 @@ function entryPayload(form) {
     if ((data.get("project_id") || "") === (editing.project_id == null ? "" : String(editing.project_id))) {
       payload.project_id = editing.project_id;
     }
-    if ((data.get("task_id") || "") === (editing.task_id == null ? "" : String(editing.task_id))) {
-      payload.task_id = editing.task_id;
-    }
-    const keepRunning = state.editingRunning && payload.ended_at === null;
-    if ($("#entry-task").disabled && (payload.project_id === editing.project_id || keepRunning)) {
-      payload.task_id = editing.task_id;
+    if (state.editingRunning) {
+      payload.expected_timer = editing;
+      // The single-line input strips line breaks from resumed descriptions.
+      if (data.get("description") === editing.description.replace(/[\r\n]/g, "")) {
+        payload.description = editing.description;
+      }
     }
   }
   return payload;
@@ -1165,10 +1166,19 @@ function entryPayload(form) {
 function validateEntry(payload) {
   const hasActual = payload.started_at !== null || payload.ended_at !== null;
   const hasPlanned = payload.planned_start !== null || payload.planned_end !== null;
-  if (!hasActual && !hasPlanned) return "Add tracked time or planned time.";
-  if ((payload.started_at === null) !== (payload.ended_at === null)) return "Tracked time needs both a start and an end.";
+  if (payload.expected_timer) {
+    for (const input of elements.entryForm.querySelectorAll('input[type="datetime-local"]')) {
+      if (input.value !== localInputValue(payload[input.name])) return "That local time does not exist because the clock changes.";
+    }
+  }
+  if (payload.expected_timer && payload.ended_at === null) {
+    if (payload.started_at === null) return "A running entry needs a start time.";
+    if (payload.started_at > Date.now()) return "A running entry cannot start in the future.";
+  } else if (hasActual) {
+    if (payload.started_at === null || payload.ended_at === null) return "Tracked time needs both a start and an end.";
+    if (payload.ended_at <= payload.started_at) return "The tracked end must be after its start.";
+  } else if (!hasPlanned) return "Add tracked time or planned time.";
   if ((payload.planned_start === null) !== (payload.planned_end === null)) return "Planned time needs both a start and an end.";
-  if (payload.started_at !== null && payload.ended_at <= payload.started_at) return "The tracked end must be after its start.";
   if (payload.planned_start !== null && payload.planned_end <= payload.planned_start) return "The planned end must be after its start.";
   return "";
 }
@@ -1178,34 +1188,23 @@ async function saveEntry(event) {
   if (state.entrySaving) return;
   clearEntryError();
   const payload = entryPayload(elements.entryForm);
-  const projectOnly = state.editingRunning && payload.started_at !== null && payload.ended_at === null;
-  if (projectOnly) {
-    if (["description", "started_at", "planned_start", "planned_end", "billable", "task_id"]
-      .some((key) => payload[key] !== state.editingEntry[key])) {
-      return showEntryError("Add an end time to save changes beyond the project.");
-    }
-  } else {
-    const error = validateEntry(payload);
-    if (error) return showEntryError(error);
-  }
+  const error = validateEntry(payload);
+  if (error) return showEntryError(error);
   const id = $("#entry-id").value;
   state.entrySaving = true;
   const submitButton = elements.entryForm.querySelector("button[type='submit']");
   submitButton.disabled = true;
   try {
-    if (projectOnly) {
-      if (payload.project_id !== state.editingEntry.project_id) await setTimerProject(id, payload.project_id);
-    } else {
-      await request(id ? `/api/entries/${encodeURIComponent(id)}` : "/api/entries", {
-        method: id ? "PUT" : "POST",
-        body: payload,
-      });
-    }
+    await request(id ? `/api/entries/${encodeURIComponent(id)}` : "/api/entries", {
+      method: id ? "PUT" : "POST",
+      body: payload,
+    });
     elements.entryDialog.close();
     state.editingEntry = null;
     await refreshAfterTimerChange();
     showToast(id ? "Entry updated" : "Entry added");
   } catch (failure) {
+    if (failure.status === 409) void syncTimer();
     showEntryError(failure.message || "Could not save entry");
   } finally {
     state.entrySaving = false;
@@ -1593,12 +1592,13 @@ async function initialize() {
   elements.calendarBody.addEventListener("click", onCalendarClick);
   elements.calendarBody.addEventListener("keydown", onCalendarKeyDown);
   elements.timerForm.addEventListener("submit", toggleTimer);
+  elements.timerEdit.addEventListener("click", () => openEntryDialog(state.timer));
   elements.timerProject.addEventListener("change", changeTimerProject);
   elements.resumeButton.addEventListener("click", () => void resumeLastEntry());
   elements.entryForm.addEventListener("submit", (event) => void saveEntry(event));
   $("#entry-project").addEventListener("change", (event) => {
-    const entry = state.editingRunning && !$("#entry-end").value ? state.editingEntry : null;
-    void loadTasks(event.target.value, entry?.task_id, entry?.task_name);
+    const task = state.editingRunning && !$("#entry-end").value ? $("#entry-task").selectedOptions[0] : null;
+    void loadTasks(event.target.value, task?.value || null, task?.text);
   });
   $("#delete-entry-button").addEventListener("click", () => void deleteEntry());
   elements.projectForm.addEventListener("submit", (event) => void saveProject(event));

@@ -52,6 +52,9 @@
             <form class="timer-form" id="timer-form">
               <label class="visually-hidden" for="timer-description">Description (optional)</label>
               <input id="timer-description" name="description" placeholder="Description (optional)" maxlength="500">
+              <button class="timer-edit" id="timer-edit" type="button" aria-label="Edit running entry" aria-describedby="timer-summary" aria-haspopup="dialog" aria-controls="entry-dialog" hidden>
+                <span id="timer-summary"></span><strong>Edit</strong>
+              </button>
               <label class="visually-hidden" for="timer-project">Project</label>
               <select id="timer-project" name="project_id"><option value="">No project</option></select>
               <button class="button button-start" id="timer-toggle" type="submit"><span aria-hidden="true">▶</span> Start timer</button>
@@ -200,7 +203,7 @@
           </label>
         </div>
         <label class="check-line"><input id="entry-billable" name="billable" type="checkbox"><span>Billable time</span></label>
-        <fieldset class="time-fieldset"><legend>Tracked time <span class="optional-label">leave blank for planned only</span></legend>
+        <fieldset class="time-fieldset"><legend>Tracked time <span class="optional-label" id="tracked-time-hint">leave blank for planned only</span></legend>
           <div class="field-row"><label class="field-label">Start<input class="field-control" id="entry-start" name="started_at" type="datetime-local"></label><label class="field-label">End<input class="field-control" id="entry-end" name="ended_at" type="datetime-local"></label></div>
         </fieldset>
         <fieldset class="time-fieldset"><legend>Planned time <span class="optional-label">optional</span></legend>

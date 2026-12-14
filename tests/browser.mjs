@@ -42,11 +42,12 @@ async function checkCalendarCards() {
   const named = entry(1, "Narrow entry with a long description", -60, -59);
   const blank = { ...entry(2, "  ", -60, -58), planned_start: start - 240 * 60000, planned_end: start - 120 * 60000 };
   const upcoming = entry(3, "Upcoming overlap", 5, 15);
-  const active = { ...entry(4, "Running timer", 0, null), project_id: null, project_name: null };
+  const active = { ...entry(4, "Running timer", 0, null), project_id: null, project_name: null, task_id: 7, task_name: "Review" };
   const partialPlan = { ...entry(5, "", -300, -270), planned_start: start - 360 * 60000, planned_end: null };
   let stopAt = start + 90 * 60000;
   await calendar.clock.install({ time: new Date(start - 60000) });
   await calendar.route("**/api/projects", (route) => route.fulfill({ json: [project] }));
+  await calendar.route("**/api/tasks?*", (route) => route.fulfill({ json: [] }));
   await calendar.route("**/api/timer", (route) => route.fulfill({ json: active.ended_at === null ? active : null }));
   await calendar.route("**/api/timer/stop", (route) => {
     active.ended_at = stopAt;
@@ -89,7 +90,14 @@ async function checkCalendarCards() {
   const initial = await measure();
   assert.ok(initial.height < 1 && initial.gap < 1);
   await button.press("Enter");
-  await calendar.getByRole("dialog", { name: "Edit entry" }).getByRole("button", { name: "Cancel" }).click();
+  const editor = calendar.getByRole("dialog", { name: "Edit entry" });
+  const task = editor.locator("#entry-task");
+  assert.equal(await task.inputValue(), String(active.task_id));
+  await task.selectOption("");
+  await editor.locator("#entry-project").selectOption(String(project.id));
+  await calendar.waitForFunction(() => !document.querySelector("#entry-task").disabled);
+  assert.equal(await task.inputValue(), "");
+  await editor.getByRole("button", { name: "Cancel" }).click();
   await button.focus();
   const upcomingLeft = () => card(/Tracked: Upcoming overlap/).evaluate((b) => b.getBoundingClientRect().left);
   assert.equal(await upcomingLeft(), (await measure()).left);
@@ -265,6 +273,7 @@ try {
   await stop.waitFor();
   const activeTimer = () => page.evaluate(async () => (await fetch("/api/timer")).json());
   const originalTimer = await activeTimer();
+  const editTimer = page.getByRole("button", { name: "Edit running entry" });
   const liveEntry = page.locator(".calendar-segment.is-current .calendar-entry");
   const liveShares = page.getByRole("group", { name: "Share of tracked time" });
   await liveShares.getByText("100%", { exact: true }).waitFor();
@@ -280,15 +289,15 @@ try {
   assert.deepEqual(await activeTimer(), { ...originalTimer, project_id: null, project_name: null });
   await liveEntry.press("Enter");
   const runningEditor = page.getByRole("dialog", { name: "Edit entry" });
+  const saveRunning = runningEditor.getByRole("button", { name: "Save entry" });
+  await runningEditor.getByText("leave End blank to keep running").waitFor();
+  await runningEditor.getByLabel("Description").fill("Browser check timer edited");
   await runningEditor.locator("#entry-project").selectOption(projectId);
   await runningEditor.getByLabel("Billable time").check();
-  await runningEditor.getByRole("button", { name: "Save entry" }).click();
-  await runningEditor.getByText("Add an end time to save changes beyond the project.").waitFor();
-  assert.equal((await activeTimer()).project_id, null);
-  await runningEditor.getByLabel("Billable time").uncheck();
-  await runningEditor.getByRole("button", { name: "Save entry" }).click();
+  await saveRunning.click();
+  await editTimer.getByText("Browser check timer edited").waitFor();
   await liveEntry.getByText("Browser check project", { exact: true }).waitFor({ state: "attached" });
-  assert.deepEqual(await activeTimer(), originalTimer);
+  assert.deepEqual(await activeTimer(), { ...originalTimer, description: "Browser check timer edited", billable: true });
 
   const stopBounds = await stop.boundingBox();
   const timerBounds = await page.getByRole("region", { name: "Timer" }).boundingBox();
@@ -296,8 +305,9 @@ try {
   await stop.click();
   await page.getByRole("button", { name: "Resume last entry" }).click();
   await page.getByRole("button", { name: "Stop timer" }).waitFor();
-  assert.equal(await page.locator("#timer-description").inputValue(), "Browser check timer");
+  await editTimer.getByText("Browser check timer edited").waitFor();
   assert.equal(await page.locator("#timer-project").inputValue(), projectId);
+  assert.equal((await activeTimer()).billable, true);
   await page.getByRole("button", { name: "Stop timer" }).click();
   await page.setViewportSize({ width: 1280, height: 800 });
 
@@ -432,20 +442,67 @@ try {
   await peer.getByRole("button", { name: "Calendar" }).click();
   const peerStop = peer.getByRole("button", { name: "Stop timer" });
   await peerStop.waitFor();
-  assert.equal(await peer.locator("#timer-description").inputValue(), "Shared timer across tabs");
+  const peerEdit = peer.getByRole("button", { name: "Edit running entry" });
+  await peerEdit.getByText("Shared timer across tabs").waitFor();
+  await editTimer.click();
+  await runningEditor.getByLabel("Description").fill("Stale edit");
   await peerStop.click();
   const hasIdleTitle = () => document.title === "Chron";
   await Promise.all([page.waitForFunction(hasIdleTitle), peer.waitForFunction(hasIdleTitle, null, { timeout: 5000 })]);
+  await saveRunning.click();
+  await runningEditor.getByText(/The running entry changed/).waitFor();
+  assert.equal(await activeTimer(), null);
+  await runningEditor.getByRole("button", { name: "Cancel" }).click();
 
   await page.locator("#timer-description").fill("");
   await page.getByRole("button", { name: "Start timer" }).click();
   await peer.waitForFunction(hasRunningTitle, null, { timeout: 5000 });
-  assert.equal(await peer.locator("#timer-description").inputValue(), "");
-  await page.locator(".calendar-segment.is-current .calendar-entry").click();
+  await peerEdit.getByText("No description").waitFor();
+  const blankTimer = await activeTimer();
+  await editTimer.click();
+  await runningEditor.locator("#entry-start").fill("");
+  await saveRunning.click();
+  await runningEditor.getByText("A running entry needs a start time.").waitFor();
+  await runningEditor.locator("#entry-start").fill("2026-03-08T02:30");
+  await saveRunning.click();
+  await runningEditor.getByText("That local time does not exist because the clock changes.").waitFor();
+  const yesterday = new Date(Date.parse(date) - 86400000).toISOString().slice(0, 10);
+  const start = `${yesterday}T23:30`;
+  await runningEditor.locator("#entry-start").fill(start);
+  await runningEditor.getByLabel("Description").fill("Overnight work");
+  await runningEditor.locator("#entry-planned-start").fill(`${date}T11:00`);
+  await saveRunning.click();
+  await runningEditor.getByText("Planned time needs both a start and an end.").waitFor();
+  assert.deepEqual(await activeTimer(), blankTimer);
+  await runningEditor.locator("#entry-planned-end").fill(`${date}T12:00`);
+  await saveRunning.click();
+  await peerEdit.getByText("Overnight work").waitFor();
+  await peer.getByRole("button", { name: /Planned: Overnight work/ }).waitFor();
+  assert.deepEqual(await activeTimer(), {
+    ...blankTimer, description: "Overnight work",
+    started_at: await page.evaluate((value) => Date.parse(value), start),
+    planned_start: await page.evaluate((value) => Date.parse(value), `${date}T11:00`),
+    planned_end: await page.evaluate((value) => Date.parse(value), `${date}T12:00`),
+  });
+  await liveEntry.click();
+  assert.equal(await runningEditor.locator("#entry-start").inputValue(), start);
   page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "Delete entry" }).click();
   await peer.waitForFunction(hasIdleTitle, null, { timeout: 5000 });
   await peer.close();
+
+  const multiline = await page.request.post(new URL("/api/timer", baseURL).href, {
+    data: { description: "Design review\nFollow up on notes" },
+  });
+  assert.equal(multiline.status(), 201);
+  await page.reload();
+  await editTimer.click();
+  await runningEditor.getByLabel("Billable time").check();
+  await saveRunning.click();
+  await runningEditor.waitFor({ state: "hidden" });
+  assert.deepEqual(await activeTimer(), { ...await multiline.json(), billable: true });
+  await stop.click();
+  await stop.waitFor({ state: "hidden" });
 
   await checkCalendarCards();
 
@@ -1059,7 +1116,7 @@ try {
   await page.unroute("**/api/telegram/pair/check");
   await page.unroute("**/api/telegram/pair/confirm");
 
-  console.log("Playwright flow passed: favicon, live tab titles and timer sync, themes, responsive layout, entry CRUD, planned/DST/precision cases, stale responses, remembered Workweek, calendar click and reverse drag, filtered daily totals, saved project colors, Pomodoro reports, and Telegram settings and pairing.");
+  console.log("Playwright flow passed: favicon, live timer edits and tab sync, themes, responsive layout, entry CRUD, planned/DST/precision cases, stale responses, remembered Workweek, calendar click and reverse drag, filtered daily totals, saved project colors, Pomodoro reports, and Telegram settings and pairing.");
 } finally {
   await browser.close();
 }

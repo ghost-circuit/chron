@@ -10,7 +10,7 @@ use axum::{
 };
 use serde::Deserialize;
 
-use crate::db::{Db, DbError, DesktopKeyStore, EntryInput, ProjectColor, TimerInput};
+use crate::db::{Db, DbError, DesktopKeyStore, Entry, EntryInput, ProjectColor, TimerInput};
 
 mod reports;
 mod telegram;
@@ -312,6 +312,13 @@ struct CalendarFilter {
 }
 
 #[derive(Deserialize)]
+struct EntryEdit {
+    #[serde(flatten)]
+    entry: EntryInput,
+    expected_timer: Option<Entry>,
+}
+
+#[derive(Deserialize)]
 struct TimerStop {
     id: i64,
 }
@@ -371,9 +378,9 @@ async fn create_entry(
 async fn update_entry(
     State(db): State<Db>,
     Path(id): Path<i64>,
-    Json(input): Json<EntryInput>,
+    Json(input): Json<EntryEdit>,
 ) -> Result<impl IntoResponse, ApiError> {
-    query(move || db.update_entry(id, input)).await
+    query(move || db.update_entry(id, input.entry, input.expected_timer.as_ref())).await
 }
 
 async fn delete_entry(State(db): State<Db>, Path(id): Path<i64>) -> Result<StatusCode, ApiError> {

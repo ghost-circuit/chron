@@ -261,6 +261,83 @@ fn changing_running_timer_project_races_safely_with_stopping() {
 }
 
 #[test]
+fn editing_a_running_timer_preserves_tracking_until_an_explicit_end() {
+    let (_directory, db) = database();
+    let project = db.create_project("Project".into(), None).unwrap();
+    db.connect()
+        .unwrap()
+        .execute(
+            "INSERT INTO tasks (project_id, name) VALUES (?1, 'Task')",
+            [project.id],
+        )
+        .unwrap();
+    let timer = db.start_timer(TimerInput::default()).unwrap();
+    let mut edit = EntryInput {
+        description: "Work".into(),
+        project_id: Some(project.id),
+        task_id: Some(1),
+        started_at: Some(1_123),
+        ended_at: None,
+        planned_start: Some(500),
+        planned_end: Some(1_500),
+        billable: true,
+    };
+    let updated = db
+        .update_entry(timer.id, edit.clone(), Some(&timer))
+        .unwrap();
+    assert_eq!(db.timer().unwrap(), Some(updated.clone()));
+    assert_eq!(updated.started_at, edit.started_at);
+    assert_eq!(updated.task_name.as_deref(), Some("Task"));
+    assert_eq!(updated.planned_start, edit.planned_start);
+    assert_eq!(updated.planned_end, edit.planned_end);
+    assert_eq!(db.report(0, 3_000).unwrap().total_ms, 0);
+
+    edit.ended_at = Some(2_123);
+    db.update_entry(timer.id, edit.clone(), Some(&updated))
+        .unwrap();
+    assert_eq!(db.timer().unwrap(), None);
+    assert_eq!(db.report(0, 3_000).unwrap().total_ms, 1_000);
+
+    let replacement = db.start_timer(TimerInput::default()).unwrap();
+    edit.ended_at = None;
+    for stale in [&updated, &replacement] {
+        assert!(matches!(
+            db.update_entry(timer.id, edit.clone(), Some(stale)),
+            Err(DbError::Conflict(_))
+        ));
+    }
+    assert_eq!(db.timer().unwrap(), Some(replacement));
+    assert_eq!(db.report(0, 3_000).unwrap().total_ms, 1_000);
+}
+
+#[test]
+fn editing_a_running_timer_races_safely_with_stopping() {
+    let (_directory, db) = database();
+    let timer = db.start_timer(TimerInput::default()).unwrap();
+    let id = timer.id;
+    let barrier = Arc::new(Barrier::new(2));
+    let change_db = db.clone();
+    let change_barrier = Arc::clone(&barrier);
+    let change = thread::spawn(move || {
+        let edit = EntryInput {
+            ended_at: None,
+            ..actual(123, 456)
+        };
+        change_barrier.wait();
+        change_db.update_entry(id, edit, Some(&timer))
+    });
+    barrier.wait();
+    let stopped = db.stop_timer(id).unwrap();
+    match change.join().unwrap() {
+        Ok(updated) => assert_eq!(stopped.started_at, updated.started_at),
+        Err(DbError::Conflict(_)) => assert_eq!(stopped.description, ""),
+        Err(error) => panic!("unexpected timer edit error: {error}"),
+    }
+    assert_eq!(db.timer().unwrap(), None);
+    assert_eq!(db.entries(0, now_ms() + 1000).unwrap(), [stopped]);
+}
+
+#[test]
 fn planned_and_imported_open_records_are_preserved_but_not_counted() {
     let (_directory, db) = database();
     let planned = db
@@ -290,6 +367,16 @@ fn planned_and_imported_open_records_are_preserved_but_not_counted() {
         db.set_timer_project(imported.id, None),
         Err(DbError::Conflict(_))
     ));
+    for entry in [&planned, imported] {
+        let edit = EntryInput {
+            ended_at: None,
+            ..actual(500, 900)
+        };
+        assert!(matches!(
+            db.update_entry(entry.id, edit, Some(entry)),
+            Err(DbError::Conflict(_))
+        ));
+    }
     assert_eq!(db.timer().unwrap(), None);
     assert_eq!(db.report(400, 1_000).unwrap().total_ms, 0);
 }
@@ -372,7 +459,7 @@ fn imported_project_override_is_preserved_when_editing() {
     input.task_id = Some(1);
     let entry = db.create_entry(input.clone()).unwrap();
     input.description = "edited".into();
-    let updated = db.update_entry(entry.id, input).unwrap();
+    let updated = db.update_entry(entry.id, input, None).unwrap();
     assert_eq!(updated.project_id, Some(entry_project.id));
     assert_eq!(updated.task_id, Some(1));
 }

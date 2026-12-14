@@ -85,7 +85,11 @@ h2 { color: var(--text-strong); }
 @keyframes pulse { from { transform: scale(.7); opacity: .8; } to { transform: scale(1.7); opacity: 0; } }
 .timer-elapsed { margin: 0; color: var(--text-strong); font-size: 24px; font-variant-numeric: tabular-nums; font-weight: 620; letter-spacing: .02em; white-space: nowrap; }
 .timer-form { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(140px, .45fr) auto; gap: 9px; min-width: 0; }
-.timer-form input, .timer-form select { width: 100%; min-width: 0; height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-muted); color: var(--text); font-size: 14px; }
+.timer-form input, .timer-form select, .timer-edit { width: 100%; min-width: 0; height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-muted); color: var(--text); font-size: 14px; }
+.timer-edit { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.timer-edit:hover { border-color: var(--green); }
+.timer-edit span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.timer-edit strong { color: var(--green); }
 .timer-form input::placeholder { color: var(--text-faint); }
 .timer-form select option { background: var(--surface); color: var(--text); }
 .timer-form :disabled { opacity: .72; }
@@ -293,7 +297,7 @@ h2 { color: var(--text-strong); }
   .timer-status { font-size: 13px; }
   .timer-elapsed { font-size: 21px; }
   .timer-form { grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr) 125px; gap: 8px; }
-  .timer-form input, .timer-form select { height: 44px; padding: 0 9px; font-size: 13px; }
+  .timer-form input, .timer-form select, .timer-edit { height: 44px; padding: 0 9px; font-size: 13px; }
   .timer-form .button { grid-column: 1 / -1; min-height: 44px; }
   .calendar-section { padding: 12px 9px 11px; }
   .calendar-toolbar { gap: 10px; margin-bottom: 11px; }

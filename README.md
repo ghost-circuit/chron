@@ -59,7 +59,9 @@ An RPM upgrade or reinstall restarts the service if it is running. Active timers
 
 ## Calendar and Pomodoros
 
-Start the timer to track work now. While it runs, choose a project or **No project** in the timer bar to reassign the whole entry, including time already tracked. You can also change the project by opening the running calendar entry and choosing **Save entry**.
+Start the timer to track work now. While it runs, click **Edit** in the timer bar or open the live calendar entry. Change the description, project, task, billable status, start time or planned times. Leave the tracked **End** blank and choose **Save entry** to keep the timer running. Entering an end time finishes the entry.
+
+You can also choose a project or **No project** directly in the timer bar to reassign the whole entry, including time already tracked.
 
 Click an empty calendar slot to enter completed time or plan a future block. On desktop, drag within a day to select a range. Choose **Day**, **Workweek**, or **Week** and use the project filter to narrow the view. Calendar and Reports use the browser timezone. **Projects → Edit → Automatic** uses a saved Toggl color when available.
 

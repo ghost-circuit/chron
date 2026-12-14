@@ -32,22 +32,7 @@ impl Db {
     }
 
     pub fn timer(&self) -> Result<Option<Entry>, DbError> {
-        let connection = self.connect()?;
-        connection
-            .query_row(
-                "SELECT e.id, e.description, e.project_id, e.task_id, p.name, t.name,
-                            e.started_at, e.ended_at, e.planned_start, e.planned_end, e.billable
-                     FROM entries e
-                     LEFT JOIN projects p ON p.id = e.project_id
-                     LEFT JOIN tasks t ON t.id = e.task_id
-                     WHERE e.workspace_id IS NULL AND e.source_id IS NULL
-                       AND e.started_at IS NOT NULL AND e.ended_at IS NULL
-                     LIMIT 1",
-                [],
-                read_entry,
-            )
-            .optional()
-            .map_err(DbError::from)
+        read_timer(&self.connect()?)
     }
 
     pub fn start_timer(&self, input: TimerInput) -> Result<Entry, DbError> {
@@ -142,7 +127,7 @@ impl Db {
     }
 
     pub fn create_entry(&self, input: EntryInput) -> Result<Entry, DbError> {
-        validate_entry_input(&input)?;
+        validate_entry_input(&input, false)?;
         let mut connection = self.connect()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         validate_references(&transaction, input.project_id, input.task_id)?;
@@ -167,10 +152,22 @@ impl Db {
         Ok(entry)
     }
 
-    pub fn update_entry(&self, id: i64, input: EntryInput) -> Result<Entry, DbError> {
-        validate_entry_input(&input)?;
+    pub fn update_entry(
+        &self,
+        id: i64,
+        input: EntryInput,
+        expected_timer: Option<&Entry>,
+    ) -> Result<Entry, DbError> {
+        validate_entry_input(&input, expected_timer.is_some())?;
         let mut connection = self.connect()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if let Some(expected) = expected_timer
+            && (expected.id != id || read_timer(&transaction)?.as_ref() != Some(expected))
+        {
+            return Err(DbError::Conflict(
+                "The running entry changed. Reopen it to see the latest version.".into(),
+            ));
+        }
         validate_references(&transaction, input.project_id, input.task_id)?;
         let updated = transaction.execute(
             "UPDATE entries SET description = ?1, project_id = ?2, task_id = ?3,
@@ -256,6 +253,24 @@ fn read_entry(row: &rusqlite::Row<'_>) -> rusqlite::Result<Entry> {
     })
 }
 
+fn read_timer(connection: &Connection) -> Result<Option<Entry>, DbError> {
+    connection
+        .query_row(
+            "SELECT e.id, e.description, e.project_id, e.task_id, p.name, t.name,
+                    e.started_at, e.ended_at, e.planned_start, e.planned_end, e.billable
+             FROM entries e
+             LEFT JOIN projects p ON p.id = e.project_id
+             LEFT JOIN tasks t ON t.id = e.task_id
+             WHERE e.workspace_id IS NULL AND e.source_id IS NULL
+               AND e.started_at IS NOT NULL AND e.ended_at IS NULL
+             LIMIT 1",
+            [],
+            read_entry,
+        )
+        .optional()
+        .map_err(DbError::from)
+}
+
 fn read_entry_by_id(connection: &Connection, id: i64) -> Result<Entry, DbError> {
     connection
         .query_row(
@@ -280,7 +295,7 @@ fn validate_description(description: &str) -> Result<(), DbError> {
     Ok(())
 }
 
-fn validate_entry_input(input: &EntryInput) -> Result<(), DbError> {
+fn validate_entry_input(input: &EntryInput, editing_timer: bool) -> Result<(), DbError> {
     validate_description(&input.description)?;
     for timestamp in [
         input.started_at,
@@ -293,7 +308,16 @@ fn validate_entry_input(input: &EntryInput) -> Result<(), DbError> {
     {
         validate_timestamp(timestamp)?;
     }
-    if input.started_at.is_some() != input.ended_at.is_some() {
+    if editing_timer && input.ended_at.is_none() {
+        let start = input
+            .started_at
+            .ok_or_else(|| DbError::Invalid("A running entry needs a start time.".into()))?;
+        if start > now_ms() {
+            return Err(DbError::Invalid(
+                "A running entry cannot start in the future.".into(),
+            ));
+        }
+    } else if input.started_at.is_some() != input.ended_at.is_some() {
         return Err(DbError::Invalid(
             "a completed time entry needs both start and end times".into(),
         ));
