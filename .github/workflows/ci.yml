@@ -71,6 +71,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Trust the runner-owned checkout inside the Fedora container
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Build and test the RPM
         run: make rpm RPM_OUT="$RUNNER_TEMP/rpms"
       - name: Exercise release checks in a disposable Git repository
