@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Chron
+GenericName=Time Tracker
+Comment=Track your time locally
+Icon=chron
+Exec=/usr/bin/chron open
+Terminal=false
+StartupNotify=true
+Categories=Office;
+Keywords=time;tracking;timer;projects;

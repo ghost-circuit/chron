@@ -1,0 +1,134 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  schedule:
+    - cron: '17 4 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+jobs:
+  security:
+    name: Security checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install security tools and desktop keyring
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dbus-daemon gnome-keyring libglib2.0-bin
+          packaging/install-security-tools.sh "$RUNNER_TEMP/chron-tools"
+          echo "$RUNNER_TEMP/chron-tools" >> "$GITHUB_PATH"
+      - name: Scan reachable history
+        run: gitleaks git --no-banner --redact=100 --log-opts=HEAD
+      - name: Check dependencies, files, workflows and key recovery
+        run: make security
+
+  checks:
+    if: github.event_name != 'schedule'
+    name: Rust and browser checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      RUSTUP_TOOLCHAIN: stable
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust components
+        run: rustup toolchain install stable --profile minimal --component clippy --component rustfmt --no-self-update
+      - name: Check formatting, lint, and Rust tests
+        run: make check
+      - name: Run browser tests with the runner's Chrome
+        run: |
+          npm ci --prefix tests --ignore-scripts --no-fund --no-audit
+          CHROME_EXECUTABLE="$(command -v google-chrome)" make test-browser
+
+  rpm:
+    if: github.event_name != 'schedule'
+    name: Fedora 45 RPM
+    runs-on: ubuntu-24.04
+    container: registry.fedoraproject.org/fedora:45@sha256:39f697f9b73c464b15200cc4bdd541440724a4c7b9b4322df337a9d6e6f51f91
+    timeout-minutes: 30
+    steps:
+      - name: Install RPM build dependencies
+        run: >-
+          dnf install -y --setopt=install_weak_deps=False cargo gcc git gzip make
+          openssl-devel python3 redhat-rpm-config rpm-build rust systemd-rpm-macros tar
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Build and test the RPM
+        run: make rpm RPM_OUT="$RUNNER_TEMP/rpms"
+      - name: Exercise release checks in a disposable Git repository
+        run: tests/release.sh "$RUNNER_TEMP/rpms"
+      - name: Validate protected tag and RPMs
+        if: github.ref_type == 'tag'
+        run: |
+          test "$GITHUB_REF_PROTECTED" = true
+          packaging/release.sh "$GITHUB_REF_NAME" "$RUNNER_TEMP/rpms" "$RUNNER_TEMP/release"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.ref_type == 'tag'
+        with:
+          name: release
+          path: ${{ runner.temp }}/release
+          if-no-files-found: error
+          retention-days: 1
+
+  draft:
+    name: Draft release
+    if: >-
+      github.repository == 'ghost-circuit/chron' && github.event_name == 'push' &&
+      github.ref_type == 'tag' && github.ref_protected && !github.event.deleted
+    needs: [checks, security, rpm]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: write # Create the draft and upload its three assets.
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+      - name: Verify and attach only the release packages
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          binaries=(chron-"${tag#v}"-*.fc45.x86_64.rpm)
+          [[ ${#binaries[@]} == 1 && ${binaries[0]} =~ ^chron-[0-9]+\.[0-9]+\.[0-9]+-[0-9]+\.fc45\.x86_64\.rpm$ ]]
+          binary="${binaries[0]}"
+          source="${binary%.x86_64.rpm}.src.rpm"
+          sha256sum "$binary" "$source" | cmp - SHA256SUMS
+          for ref in heads/main "tags/$tag"; do
+            sha="$(gh api "repos/$GH_REPO/commits/$ref" --jq .sha)"
+            [[ $sha == "$GITHUB_SHA" ]]
+          done
+          tags="$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[].tag_name')"
+          if grep -Fxq "$tag" <<< "$tags"; then
+            echo "A draft or release already exists for $tag" >&2
+            exit 1
+          fi
+          gh release create "$tag" --draft --verify-tag --title "Chron $tag" \
+            --notes-file CHANGELOG.md "$binary" "$source" SHA256SUMS
+          gh api --paginate "repos/$GH_REPO/releases" |
+            jq -es --arg tag "$tag" --arg bin "$binary" --arg src "$source" '
+              [.[][] | select(.tag_name == $tag)] as $matches |
+              ($matches | length) == 1 and $matches[0].draft and
+              ([$matches[0].assets[].name] | sort) == ([$bin, $src, "SHA256SUMS"] | sort)'

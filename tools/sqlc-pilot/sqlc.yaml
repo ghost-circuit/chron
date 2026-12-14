@@ -1,0 +1,17 @@
+version: "2"
+plugins:
+  - name: rust
+    wasm:
+      url: https://github.com/tunamaguro/sqlc-gen-rust/releases/download/v0.1.15/sqlc-gen-rust.wasm
+      sha256: 1a209d4d158abda86b774e163c523863733baaefcd2d704646bf76dac1c0a6b3
+sql:
+  - engine: sqlite
+    schema: ../../src/db/migrations
+    queries:
+      - ../../src/db/queries/completed_entries.sql
+      - ../../src/telegram/claim.sql
+    codegen:
+      - plugin: rust
+        out: ../../target/sqlc-pilot/src
+        options:
+          db_crate: rusqlite

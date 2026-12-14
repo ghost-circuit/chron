@@ -1,0 +1,11 @@
+[Unit]
+Description=Chron time tracker
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/chron --database "%h/.local/share/chron/chron.sqlite3" serve
+
+[Install]
+WantedBy=graphical-session.target

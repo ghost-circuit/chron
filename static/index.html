@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <title>Chron</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    <script src="/theme.js"></script>
+    <link rel="stylesheet" href="/app.css">
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar" aria-label="Main navigation">
+        <a class="brand" href="#calendar" aria-label="Chron home">
+          <span class="brand-mark" aria-hidden="true">◷</span>
+          <span>chron</span>
+        </a>
+        <nav class="primary-nav">
+          <button class="nav-item is-active" type="button" data-view="calendar"><span aria-hidden="true">▦</span> Calendar</button>
+          <button class="nav-item" type="button" data-view="reports"><span aria-hidden="true">▤</span> Reports</button>
+          <button class="nav-item" type="button" data-view="projects"><span aria-hidden="true">◈</span> Projects</button>
+          <button class="nav-item" type="button" data-view="settings"><span aria-hidden="true">⚙</span> Settings</button>
+        </nav>
+        <div class="sidebar-spacer"></div>
+        <div class="local-note"><span class="status-dot"></span><span>Saved on this device</span></div>
+        <div class="sidebar-footer"><span class="keyboard-hint">Local time</span><strong id="timezone-label">Loading timezone…</strong></div>
+      </aside>
+
+      <main class="main-content">
+        <header class="topbar">
+          <div class="topbar-title">
+            <h1 id="page-title">Calendar</h1>
+          </div>
+          <div class="topbar-actions">
+            <label class="theme-control"><span>Theme</span>
+              <select id="theme-preference">
+                <option value="system">System</option>
+                <option value="light">Light</option>
+                <option value="dark">Dark</option>
+              </select>
+            </label>
+            <button class="button button-primary" id="new-entry-button" type="button"><span aria-hidden="true">＋</span> New entry</button>
+          </div>
+        </header>
+
+        <section class="view-panel" id="calendar-panel" aria-labelledby="page-title">
+          <section class="timer-card" aria-label="Timer">
+            <div class="timer-status"><span class="timer-pulse" id="timer-pulse"></span><span id="timer-state">Timer stopped</span></div>
+            <p class="timer-elapsed" id="timer-elapsed" aria-live="off" hidden>00:00:00</p>
+            <form class="timer-form" id="timer-form">
+              <label class="visually-hidden" for="timer-description">Description (optional)</label>
+              <input id="timer-description" name="description" placeholder="Description (optional)" maxlength="500">
+              <label class="visually-hidden" for="timer-project">Project</label>
+              <select id="timer-project" name="project_id"><option value="">No project</option></select>
+              <button class="button button-start" id="timer-toggle" type="submit"><span aria-hidden="true">▶</span> Start timer</button>
+            </form>
+            <button class="text-button resume-button" id="resume-button" type="button" hidden>↻ Resume last entry</button>
+          </section>
+
+          <section class="calendar-section">
+            <div class="calendar-toolbar">
+              <div class="date-controls">
+                <button class="icon-button" id="previous-period" type="button" aria-label="Previous period">‹</button>
+                <button class="button button-quiet" id="today-button" type="button">Today</button>
+                <button class="icon-button" id="next-period" type="button" aria-label="Next period">›</button>
+                <div class="calendar-period">
+                  <h2 id="calendar-heading" aria-live="polite"></h2>
+                  <p class="calendar-pomodoros" id="calendar-pomodoros" role="status">— Pomodoros</p>
+                </div>
+              </div>
+              <div class="calendar-actions">
+                <button class="button button-secondary" id="calendar-pomodoro-button" type="button"
+                  aria-haspopup="dialog" aria-controls="calendar-pomodoro-dialog" disabled>Pomodoros</button>
+                <label class="calendar-filter"><span class="visually-hidden">Project filter</span>
+                  <select id="calendar-project-filter"><option value="">All projects</option></select>
+                </label>
+                <div class="view-switch" role="group" aria-label="Calendar view">
+                  <button class="view-option" type="button" data-calendar-view="day" aria-pressed="false">Day</button>
+                  <button class="view-option" type="button" data-calendar-view="workweek" aria-pressed="false">Workweek</button>
+                  <button class="view-option is-selected" type="button" data-calendar-view="week" aria-pressed="true">Week</button>
+                </div>
+              </div>
+            </div>
+            <div class="calendar-shares" role="group" aria-labelledby="calendar-share-label">
+              <span id="calendar-share-label">Share of tracked time</span>
+              <div id="calendar-project-shares"></div>
+            </div>
+            <div class="calendar-shell" id="calendar-scroll" tabindex="0" aria-label="Time entry calendar">
+              <div class="calendar-head" id="calendar-head"></div>
+              <div class="calendar-body" id="calendar-body"></div>
+            </div>
+            <div class="calendar-legend"><span><i class="legend-dot legend-actual"></i>Tracked time</span><span><i class="legend-dot legend-planned"></i>Planned</span></div>
+          </section>
+        </section>
+
+        <section class="view-panel report-panel" id="reports-panel" hidden aria-labelledby="reports-title">
+          <div class="panel-intro"><h2 id="reports-title">Time report</h2></div>
+          <form class="report-filters" id="report-form">
+            <label>Report
+              <select id="report-type">
+                <option value="projects">Time by project</option>
+                <option value="pomodoros">Pomodoros</option>
+              </select>
+            </label>
+            <label>From <input id="report-start" name="start" type="date" required></label>
+            <label>To <input id="report-end" name="end" type="date" required></label>
+            <fieldset id="pomodoro-options" class="pomodoro-options" hidden disabled>
+              <legend class="visually-hidden">Pomodoro settings</legend>
+              <label>Focus project <select id="pomodoro-project"><option value="">All projects</option></select></label>
+              <label>Minutes per Pomodoro <input id="pomodoro-session-minutes" type="number" min="1" max="65535" value="25" required></label>
+              <label class="report-reset"><input id="pomodoro-daily-reset" type="checkbox"> Reset carry each day</label>
+            </fieldset>
+            <button class="button button-secondary" type="submit">Update report <span class="report-indicator" aria-hidden="true">Loading…</span></button>
+          </form>
+          <p class="visually-hidden" id="report-status" role="status" aria-live="polite"></p>
+          <div id="report-results" aria-busy="false">
+            <div class="report-summary"><div><span class="stat-label">TOTAL TIME</span><strong id="report-total">—</strong></div><div class="report-range" id="report-range"></div></div>
+            <div class="table-wrap"><table class="data-table"><thead><tr><th scope="col">Project</th><th scope="col">Tracked time</th><th scope="col">Share</th></tr></thead><tbody id="report-rows"></tbody></table></div>
+          </div>
+        </section>
+
+        <section class="view-panel projects-panel" id="projects-panel" hidden aria-labelledby="projects-title">
+          <div class="panel-intro"><h2 id="projects-title">Projects</h2><button class="button button-secondary" id="new-project-button" type="button"><span aria-hidden="true">＋</span> Add project</button></div>
+          <div class="project-list" id="project-list"></div>
+        </section>
+
+        <section class="view-panel settings-panel" id="settings-panel" hidden aria-labelledby="page-title">
+          <div class="panel-intro"><h2>Telegram weekly recap</h2></div>
+          <div class="settings-section">
+            <p class="settings-description">Send your completed tracked time to a private Telegram chat every week.</p>
+            <p id="telegram-connection" class="settings-status" role="status">Loading connection…</p>
+            <form id="telegram-pair-form" class="settings-form" hidden>
+              <label for="telegram-token">Bot token</label>
+              <input id="telegram-token" type="password" autocomplete="off" spellcheck="false" required>
+              <p class="settings-description">Create a bot with BotFather, then paste its token here. Chron stores it in a private local file.</p>
+              <button class="button button-secondary" type="submit">Connect bot</button>
+            </form>
+            <div id="telegram-pair-step" hidden>
+              <p class="settings-description">Open your bot in Telegram and press Start. Then return here and check for your private chat.</p>
+              <p><a id="telegram-open-bot" target="_blank" rel="noopener noreferrer">Open my bot in Telegram</a></p>
+              <button class="button button-secondary" id="telegram-check-chat" type="button">Check for chat</button>
+              <p id="telegram-pair-status" class="settings-status" role="status" aria-live="polite"></p>
+              <button class="button button-secondary" id="telegram-confirm-chat" type="button" hidden>Confirm this chat</button>
+              <button class="button button-quiet" id="telegram-pair-restart" type="button">Start over</button>
+            </div>
+            <form id="telegram-settings-form" class="settings-form" hidden>
+              <label class="check-line"><input id="telegram-enabled" type="checkbox"><span>Send weekly recaps</span></label>
+              <div class="settings-fields">
+                <label for="telegram-weekday">Send on</label>
+                <select id="telegram-weekday">
+                  <option value="1">Monday</option><option value="2">Tuesday</option>
+                  <option value="3">Wednesday</option><option value="4">Thursday</option>
+                  <option value="5">Friday</option><option value="6">Saturday</option>
+                  <option value="7">Sunday</option>
+                </select>
+                <label for="telegram-time">At</label>
+                <input id="telegram-time" type="time" required>
+                <label for="telegram-timezone">Timezone</label>
+                <input id="telegram-timezone" type="text" required autocomplete="off" spellcheck="false">
+              </div>
+              <button class="button button-secondary" type="submit">Save settings</button>
+              <p id="telegram-next" class="settings-status"></p>
+              <p id="telegram-last" class="settings-status"></p>
+            </form>
+            <button class="button button-quiet" id="telegram-disconnect" type="button" hidden>Disconnect bot</button>
+            <p id="telegram-error" class="form-error" role="alert" hidden></p>
+          </div>
+          <div class="settings-section">
+            <h2>Database encryption</h2>
+            <p class="settings-description">Keep a copy of your recovery key somewhere separate from your database and backups.</p>
+            <button class="button button-secondary" id="show-recovery-key" type="button" aria-haspopup="dialog" aria-controls="recovery-key-dialog">Show recovery key</button>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <dialog class="entry-dialog" id="calendar-pomodoro-dialog" aria-labelledby="calendar-pomodoro-title">
+      <div class="dialog-form">
+        <div class="dialog-header"><h2 id="calendar-pomodoro-title">Daily Pomodoros</h2><button class="icon-button" type="button" data-close-dialog aria-label="Close">×</button></div>
+        <p class="report-range" id="calendar-pomodoro-context"></p>
+        <p class="report-range" id="calendar-pomodoro-status" role="status"></p>
+        <div id="calendar-pomodoro-results" aria-busy="false"></div>
+      </div>
+    </dialog>
+
+    <dialog class="entry-dialog" id="entry-dialog" aria-labelledby="entry-dialog-title">
+      <form class="dialog-form" id="entry-form">
+        <div class="dialog-header"><h2 id="entry-dialog-title">New entry</h2><button class="icon-button" type="button" data-close-dialog aria-label="Close">×</button></div>
+        <input type="hidden" name="id" id="entry-id">
+        <label class="field-label" for="entry-description">Description</label>
+        <input class="field-control" id="entry-description" name="description" placeholder="Optional" maxlength="500">
+        <div class="field-row">
+          <label class="field-label">Project
+            <select class="field-control" id="entry-project" name="project_id"><option value="">No project</option></select>
+          </label>
+          <label class="field-label"><span>Task <span class="optional-label">optional</span></span>
+            <select class="field-control" id="entry-task" name="task_id" disabled><option value="">No task</option></select>
+          </label>
+        </div>
+        <label class="check-line"><input id="entry-billable" name="billable" type="checkbox"><span>Billable time</span></label>
+        <fieldset class="time-fieldset"><legend>Tracked time <span class="optional-label">leave blank for planned only</span></legend>
+          <div class="field-row"><label class="field-label">Start<input class="field-control" id="entry-start" name="started_at" type="datetime-local"></label><label class="field-label">End<input class="field-control" id="entry-end" name="ended_at" type="datetime-local"></label></div>
+        </fieldset>
+        <fieldset class="time-fieldset"><legend>Planned time <span class="optional-label">optional</span></legend>
+          <div class="field-row"><label class="field-label">Start<input class="field-control" id="entry-planned-start" name="planned_start" type="datetime-local"></label><label class="field-label">End<input class="field-control" id="entry-planned-end" name="planned_end" type="datetime-local"></label></div>
+        </fieldset>
+        <p class="form-error" id="entry-error" role="alert" hidden></p>
+        <div class="dialog-actions"><button class="button button-danger" id="delete-entry-button" type="button" hidden>Delete entry</button><span class="dialog-spacer"></span><button class="button button-quiet" type="button" data-close-dialog>Cancel</button><button class="button button-primary" type="submit">Save entry</button></div>
+      </form>
+    </dialog>
+
+    <dialog class="entry-dialog compact-dialog" id="project-dialog" aria-labelledby="project-dialog-title">
+      <form class="dialog-form" id="project-form">
+        <div class="dialog-header"><h2 id="project-dialog-title">Add project</h2><button class="icon-button" type="button" data-close-dialog aria-label="Close">×</button></div>
+        <input type="hidden" id="project-id">
+        <label class="field-label" for="project-name">Name</label><input class="field-control" id="project-name" maxlength="160" required>
+        <label class="field-label" for="project-color">Color</label>
+        <select class="field-control" id="project-color">
+          <option value="">Automatic</option>
+          <option value="sage">Sage</option>
+          <option value="blue">Blue</option>
+          <option value="amber">Amber</option>
+          <option value="plum">Plum</option>
+        </select>
+        <label class="check-line" id="project-archived-line" hidden><input id="project-archived" type="checkbox"><span>Archived</span></label>
+        <p class="form-error" id="project-error" role="alert" hidden></p>
+        <div class="dialog-actions"><span class="dialog-spacer"></span><button class="button button-quiet" type="button" data-close-dialog>Cancel</button><button class="button button-primary" type="submit">Save project</button></div>
+      </form>
+    </dialog>
+
+    <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+    <dialog class="entry-dialog compact-dialog" id="recovery-key-dialog" aria-labelledby="recovery-key-title">
+      <div class="dialog-form">
+        <div class="dialog-header"><h2 id="recovery-key-title">Database recovery key</h2><button class="icon-button" type="button" data-close-dialog aria-label="Close dialog">×</button></div>
+        <p class="settings-description">Anyone with this key can unlock your database and its backups. Store it separately from them.</p>
+        <pre id="recovery-key-value" class="recovery-key-value" aria-label="Recovery key"></pre>
+        <p id="recovery-key-error" class="form-error" role="alert" hidden></p>
+        <div class="dialog-actions"><span class="dialog-spacer"></span><button class="button button-quiet" type="button" data-close-dialog>Close</button><button class="button button-primary" id="print-recovery-key" type="button" disabled>Print</button></div>
+      </div>
+    </dialog>
+  </body>
+</html>

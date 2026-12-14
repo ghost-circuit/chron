@@ -1,0 +1,20 @@
+[licenses]
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "CDLA-Permissive-2.0",
+]
+
+# The amalgamation includes SQLite and the optional libtomcrypt provider.
+[[licenses.exceptions]]
+name = "sqlcipher-src"
+version = "=420.0.0"
+allow = ["blessing", "WTFPL"]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

@@ -1,0 +1,18 @@
+<div class="report-summary">
+  <div><span class="stat-label">TOTAL TIME</span><strong id="report-total">{{ total }}</strong></div>
+  <div class="report-range" id="report-range" data-start="{{ start }}" data-end="{{ end }}"></div>
+</div>
+<div class="table-wrap">
+  <table class="data-table">
+    <thead><tr><th scope="col">Project</th><th scope="col">Tracked time</th><th scope="col">Share</th></tr></thead>
+    <tbody id="report-rows">
+      {% if rows.is_empty() %}
+        <tr><td class="empty-row" colspan="3">No tracked time in this date range.</td></tr>
+      {% else %}
+        {% for row in rows %}
+          <tr><td>{{ row.project_name }}</td><td>{{ row.duration }}</td><td>{{ row.share }}%</td></tr>
+        {% endfor %}
+      {% endif %}
+    </tbody>
+  </table>
+</div>

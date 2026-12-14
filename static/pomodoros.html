@@ -1,0 +1,16 @@
+<div class="report-summary">
+  <div><span class="stat-label">Completed Pomodoros</span><strong id="pomodoro-count">{{ completed }}</strong></div>
+  <div class="report-range" id="report-range" data-start="{{ start }}" data-end="{{ end }}"></div>
+</div>
+<p class="pomodoro-note">{{ session_minutes }} minutes per Pomodoro · {% if daily_reset %}Carry resets each day{% else %}Carry rolls into the next day{% endif %}</p>
+<div class="table-wrap">
+  <table class="data-table" aria-label="Daily Pomodoro report">
+    <thead><tr><th scope="col">Day</th><th scope="col">Focus time</th><th scope="col">Pomodoros</th><th scope="col">Carry</th></tr></thead>
+    <tbody>
+      {% for day in days %}
+        <tr><th scope="row"><time data-report-day="{{ day.start }}"></time></th><td>{{ day.focus_time }}</td><td>{{ day.completed }}</td><td>{{ day.carry }}</td></tr>
+      {% endfor %}
+    </tbody>
+    <tfoot><tr><th scope="row">Total</th><td>{{ focus_time }}</td><td>{{ completed }}</td><td>{{ carry }}</td></tr></tfoot>
+  </table>
+</div>

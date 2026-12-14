@@ -1,0 +1,36 @@
+[package]
+name = "chron"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+license = "MIT"
+description = "Local time tracking for Linux"
+repository = "https://github.com/ghost-circuit/chron"
+readme = "README.md"
+keywords = ["time-tracking", "calendar", "pomodoro", "linux", "sqlite"]
+
+[features]
+default = ["bundled-sqlite"]
+bundled-sqlite = ["rusqlite/bundled-sqlcipher"]
+
+[dependencies]
+askama = { version = "0.16.1", default-features = false, features = ["config", "derive", "std"] }
+axum = "0.8"
+chrono = { version = "0.4", features = ["serde"] }
+chrono-tz = "0.10"
+clap = { version = "4.5", features = ["derive"] }
+getrandom = "0.4"
+libc = "0.2"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "multipart", "rustls-tls"] }
+rpassword = "7"
+rusqlite = { version = "0.43", features = ["sqlcipher", "codec", "backup"] }
+secret-service = { version = "5.2", features = ["crypto-rust", "rt-tokio"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+thiserror = "2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "time"] }
+zeroize = "1"
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
