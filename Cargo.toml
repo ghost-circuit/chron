@@ -23,7 +23,7 @@ getrandom = "0.4"
 libc = "0.2"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "multipart", "rustls-tls"] }
 rpassword = "7"
-rusqlite = { version = "0.43", features = ["sqlcipher", "codec", "backup"] }
+rusqlite = { version = "0.44", features = ["sqlcipher", "codec", "backup"] }
 secret-service = { version = "6.0", features = ["crypto-rust", "rt-tokio"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
