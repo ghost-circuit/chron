@@ -71,6 +71,8 @@ Click **Pomodoros** in the Calendar toolbar to see focus time, completed 25-minu
 
 Under **Reports → Pomodoros**, select up to 366 days and optionally change the session length or turn on **Reset carry each day**. Choose a focus project to exclude breaks tracked under a separate project. Pomodoros and Reports count completed tracked time.
 
+Under **Reports → Time by project**, choose the **From** and **To** dates and click **Export CSV** to download the completed entries in that range. Entries that cross the range edges are clipped to it, as in the report. Each duration is rounded down to whole seconds, so their sum can be slightly below the report total. Text that a spreadsheet would run as a formula gets a leading apostrophe.
+
 ## Privacy and optional connections
 
 Chron serves its interface on IPv4 loopback. Use it on a trusted computer. Tracking, reports, backups and local imports need no network connection. A requested Focus download contacts Toggl. Telegram setup contacts Telegram, and enabled recaps send time totals and project names to the selected chat. See the [security policy](SECURITY.md) for the limits of local access and encryption.

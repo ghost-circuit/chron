@@ -1299,12 +1299,56 @@ function showRequestError(error) {
 function reportRange() {
   const startText = $("#report-start").value;
   const endText = $("#report-end").value;
-  return {
-    startText,
-    endText,
-    start: new Date(`${startText}T00:00:00`).getTime(),
-    end: addDays(new Date(`${endText}T00:00:00`), 1).getTime(),
+  const start = new Date(`${startText}T00:00:00`).getTime();
+  const end = addDays(new Date(`${endText}T00:00:00`), 1).getTime();
+  if (!startText || !endText || startText > endText || !(start < end)) {
+    showToast("Choose a valid date range", true);
+    return null;
+  }
+  return { startText, endText, start, end };
+}
+
+function csvCell(value) {
+  // Spreadsheets run text starting with these characters as a formula.
+  const text = String(value ?? "").replace(/^[=+\-@\t\r]/, "'$&");
+  return `"${text.replaceAll('"', '""')}"`;
+}
+
+function entriesCsv(entries, start, end) {
+  const localTime = (time) => {
+    const date = new Date(time);
+    return `${dateInputValue(date)} ${date.toTimeString().slice(0, 8)}`;
   };
+  const rows = entries
+    .filter((entry) => entry.started_at !== null && entry.ended_at !== null && entry.started_at < end && entry.ended_at > start)
+    .reverse()
+    .map((entry) => {
+      const from = Math.max(entry.started_at, start);
+      const to = Math.min(entry.ended_at, end);
+      return [localTime(from), localTime(to), formatDuration(to - from, true), entry.description,
+        entry.project_name, entry.task_name, entry.billable ? "Yes" : "No"];
+    });
+  return [["Start", "End", "Duration", "Description", "Project", "Task", "Billable"], ...rows]
+    .map((row) => `${row.map(csvCell).join(",")}\r\n`)
+    .join("");
+}
+
+async function exportReport() {
+  const range = reportRange();
+  if (!range) return;
+  const { startText, endText, start, end } = range;
+  try {
+    const entries = await request(`/api/entries?start=${start}&end=${end}`);
+    const link = document.createElement("a");
+    // Excel needs the byte order mark to read UTF-8.
+    link.href = URL.createObjectURL(new Blob(["\ufeff", entriesCsv(entries, start, end)], { type: "text/csv" }));
+    link.download = `chron-${startText}-to-${endText}.csv`;
+    link.click();
+    // Some browsers read the file after click() returns.
+    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+  } catch (error) {
+    showRequestError(error);
+  }
 }
 
 async function fetchReport(parameters, signal) {
@@ -1496,19 +1540,19 @@ function setupReports() {
     const showPomodoros = reportType.value === "pomodoros";
     pomodoroOptions.hidden = !showPomodoros;
     pomodoroOptions.disabled = !showPomodoros;
+    $("#report-export").hidden = showPomodoros;
   };
   updateReportOptions();
   reportType.addEventListener("change", () => {
     updateReportOptions();
     reportForm.requestSubmit();
   });
+  $("#report-export").addEventListener("click", exportReport);
   reportForm.addEventListener("submit", async (event) => {
     event.preventDefault();
-    const { startText, endText, start, end } = reportRange();
-    if (!startText || !endText || startText > endText || !(start < end)) {
-      showToast("Choose a valid date range", true);
-      return;
-    }
+    const range = reportRange();
+    if (!range) return;
+    const { start, end } = range;
     const parameters = new URLSearchParams({ start, end });
     if (reportType.value === "pomodoros") {
       const boundaries = [];

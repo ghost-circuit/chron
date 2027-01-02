@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 
@@ -593,6 +594,33 @@ try {
   assert.equal(await page.locator("#report-results").getAttribute("aria-busy"), "false");
   await page.unroute(reportRoute);
 
+  for (const data of [
+    { description: "Export overnight", started_at: "2024-02-19T23:30:00-05:00", ended_at: "2024-02-20T00:15:00-05:00" },
+    { description: '=Export "café",\nline two', started_at: "2024-02-21T09:00:00-05:00", ended_at: "2024-02-21T10:00:05-05:00", billable: true },
+    { description: "Export planned only", planned_start: "2024-02-21T12:00:00-05:00", planned_end: "2024-02-21T13:00:00-05:00" },
+    { description: "Export outside range", started_at: "2024-02-22T00:00:00-05:00", ended_at: "2024-02-22T01:00:00-05:00" },
+  ]) {
+    for (const key of ["started_at", "ended_at", "planned_start", "planned_end"]) if (data[key]) data[key] = Date.parse(data[key]);
+    const response = await page.request.post(new URL("/api/entries", baseURL).href, { headers: { Origin: new URL(baseURL).origin }, data });
+    assert.equal(response.status(), 201);
+  }
+  const exportButton = page.getByRole("button", { name: "Export CSV" });
+  await page.locator("#report-start").fill("2024-02-20");
+  await page.locator("#report-end").fill("2024-02-21");
+  const exportDownload = page.waitForEvent("download");
+  await exportButton.click();
+  const exported = await exportDownload;
+  assert.equal(exported.suggestedFilename(), "chron-2024-02-20-to-2024-02-21.csv");
+  assert.equal(await readFile(await exported.path(), "utf8"), [
+    '\ufeff"Start","End","Duration","Description","Project","Task","Billable"',
+    '"2024-02-20 00:00:00","2024-02-20 00:15:00","00:15:00","Export overnight","","","No"',
+    `"2024-02-21 09:00:00","2024-02-21 10:00:05","01:00:05","'=Export ""café"",\nline two","","","Yes"`,
+    "",
+  ].join("\r\n"));
+  await page.locator("#report-end").fill("2024-02-19");
+  await exportButton.click();
+  await page.getByText("Choose a valid date range", { exact: true }).waitFor();
+
   await page.getByRole("button", { name: "Projects" }).click();
   await page.getByRole("button", { name: "Add project" }).click();
   await page.getByLabel("Name", { exact: true }).fill("Workflow calendar project");
@@ -825,6 +853,7 @@ try {
   await page.locator("#report-start").fill("2024-03-01");
   await page.locator("#report-end").fill("2024-03-02");
   await page.locator("#report-type").selectOption("pomodoros");
+  assert.equal(await exportButton.isVisible(), false);
   await page.locator("#pomodoro-project").selectOption(projectId);
   assert.equal(await page.locator("#pomodoro-session-minutes").inputValue(), "25");
   await page.getByRole("button", { name: "Update report" }).click();
@@ -1116,7 +1145,7 @@ try {
   await page.unroute("**/api/telegram/pair/check");
   await page.unroute("**/api/telegram/pair/confirm");
 
-  console.log("Playwright flow passed: favicon, live timer edits and tab sync, themes, responsive layout, entry CRUD, planned/DST/precision cases, stale responses, remembered Workweek, calendar click and reverse drag, filtered daily totals, saved project colors, Pomodoro reports, and Telegram settings and pairing.");
+  console.log("Playwright flow passed: favicon, live timer edits and tab sync, themes, responsive layout, entry CRUD, planned/DST/precision cases, stale responses, remembered Workweek, calendar click and reverse drag, filtered daily totals, CSV export, saved project colors, Pomodoro reports, and Telegram settings and pairing.");
 } finally {
   await browser.close();
 }
